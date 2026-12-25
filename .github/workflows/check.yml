@@ -13,18 +13,28 @@ jobs:
       PHP_VERSION: ${{ matrix.php }}
       MYSQL_PORT: '13306'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
       - shell: pwsh
         run: ./init.ps1
       - run: docker compose --profile '*' config -q
-      - run: docker compose up --build --wait --wait-timeout 240
+      - run: docker compose up -d --build --wait --wait-timeout 240
       - run: |
           curl -fsS --retry 5 http://127.0.0.1:8080/ | grep -Fx 'DNMP OK'
           docker compose exec -T nginx nginx -t
           docker compose exec -T php php-fpm -t
           docker compose exec -T php composer --version
+          docker compose exec -T php supervisord --version
           docker compose exec -T php php < tests/check.php
+      - if: matrix.php == '8.6.1'
+        run: |
+          docker compose up -d --wait mariadb node phpmyadmin-web tengine openresty
+          docker compose exec -T -e DB_HOST=mariadb php php < tests/check.php
+          curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:3000/ | grep -F 'DNMP Node'
+          curl -fsS --retry 8 http://127.0.0.1:8081/ -o /tmp/admin.html
+          grep -i 'phpMyAdmin' /tmp/admin.html
+          curl -fsS http://127.0.0.1:8083/ | grep -Fx 'DNMP OK'
+          curl -fsS http://127.0.0.1:8084/ | grep -Fx 'DNMP OK'
       - if: failure()
-        run: docker compose logs --tail 80
+        run: docker compose --profile '*' logs --tail 80
       - if: always()
-        run: docker compose down -v
+        run: docker compose --profile '*' down -v
