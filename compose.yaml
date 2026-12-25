@@ -22,7 +22,7 @@ x-php: &php
 services:
   nginx:
     <<: *web
-    image: nginx:1.31.11-alpine
+    image: nginx:${NGINX_VERSION:-1.31.11}-alpine
     ports: ["127.0.0.1:${HTTP_PORT:-8080}:80"]
   php:
     <<: *php
