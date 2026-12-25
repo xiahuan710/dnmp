@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {readFile, writeFile, rename, unlink} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {switchVersion,coreServices} from './switch.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const envFile = resolve(root, '.env');
@@ -12,7 +13,7 @@ const token = process.env.PANEL_TOKEN || randomBytes(24).toString('hex');
 if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[\w-]{24,128}$/.test(token))
   throw Error('请检查 PANEL_PORT 和 PANEL_TOKEN（24–128 位字母、数字、下划线或短横线）');
 const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
-const versions = {php:['8.6.1','8.5.14','8.4.29','8.3.38','8.2.37'], nginx:['1.31.11','1.30.9']};
+const versions = JSON.parse(await readFile(new URL('versions.json',import.meta.url)));
 const groups = {
   '网站服务':['nginx','php','openresty','tengine','node','supervisor'],
   '数据库':['mysql','mariadb','mongodb'],
@@ -21,7 +22,7 @@ const groups = {
   '日志与搜索':['elasticsearch','kibana','logstash']
 };
 const names = Object.values(groups).flat();
-const core = ['mysql','redis','php','nginx'];
+const core = text=>coreServices(baseEnv.DB_HOST||setting(text,'DB_HOST','mysql'));
 let job = null;
 const baseEnv = {...process.env};
 for (const key of ['PHP_VERSION','NGINX_VERSION','PANEL_TOKEN','COMPOSE_FILE']) delete baseEnv[key];
@@ -33,26 +34,43 @@ function config(text) {
   return Object.fromEntries(Object.entries(versions).map(([name,list]) =>
     [name,setting(text,name.toUpperCase()+'_VERSION',list[0])]));
 }
-function compose(args, overrides={}, progress=false) {
+const compose=(args,env,progress)=>docker(['compose','--profile','*',...args],env,progress);
+function docker(args, overrides={}, progress=false) {
   return new Promise((ok,fail)=>{
-    const child=spawn('docker',['compose','--profile','*',...args],{
-      cwd:root,env:{...baseEnv,...overrides},windowsHide:true,shell:false
+    const task=progress?job:null;
+    if(task?.cancelled&&!task.recovering)return fail(Error('操作已取消'));
+    const child=spawn('docker',args,{
+      cwd:root,env:{...baseEnv,...overrides},windowsHide:true,shell:false,detached:process.platform!=='win32'
     });
+    let reason;
+    function stop(message){
+      if(reason||!child.pid)return;
+      reason=message;
+      if(process.platform==='win32')spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true}).on('error',()=>child.kill());
+      else try{process.kill(-child.pid,'SIGKILL')}catch{child.kill()}
+    }
+    if(task)task.stop=stop;
+    const timer=setTimeout(()=>stop('Docker 命令超时'),progress?args[3]==='build'?1800000:300000:15000);
     let output='', errors='';
     child.stdout.setEncoding('utf8').on('data',s=>{output=(output+s).slice(-1048576)});
     child.stderr.setEncoding('utf8').on('data',s=>{errors=(errors+s).slice(-4096)});
     if(progress) for(const stream of [child.stdout,child.stderr]) stream.on('data',s=>{
-      job.detail=(job.detail+s).slice(-5000);
+      task.detail=(task.detail+s).slice(-5000);
     });
     child.on('error',e=>fail(Error(e.code==='ENOENT'?'未找到 Docker CLI，请在安装 Docker Compose 的主机启动面板。':e.message)));
-    child.on('close',code=>code===0?ok(output.trim()):fail(Error(errors.trim()||`Docker 返回 ${code}`)));
+    child.on('close',code=>{
+      clearTimeout(timer);
+      if(task)delete task.stop;
+      if(reason)return fail(Error(reason));
+      code===0?ok((args.includes('nginx')&&args.includes('-v')?output+errors:output).trim()):fail(Error(errors.trim()||`Docker 返回 ${code}`));
+    });
   });
 }
 async function inspect() {
   const raw=await compose(['ps','-a','--format','json']);
   const rows=raw.startsWith('[')?JSON.parse(raw):raw.split('\n').filter(Boolean).map(s=>JSON.parse(s));
   return Object.fromEntries(rows.filter(r=>names.includes(r.Service)).map(r=>[r.Service,{
-    state:r.State,health:r.Health,image:r.Image,ports:[...new Set((r.Publishers||[]).map(p=>p.PublishedPort).filter(Boolean))]
+    id:r.ID,state:r.State,health:r.Health,image:r.Image,port:r.Publishers?.find(p=>p.TargetPort===80)?.PublishedPort,ports:[...new Set((r.Publishers||[]).map(p=>p.PublishedPort).filter(Boolean))]
   }]));
 }
 async function save(text,key,value) {
@@ -69,44 +87,19 @@ async function save(text,key,value) {
 async function change(name,value) {
   const text=await readEnv(), old=config(text)[name], key=name.toUpperCase()+'_VERSION';
   if(!versions[name].includes(old)) throw Error('当前版本不在可回退范围，请先检查 .env');
-  const before=await inspect();
-  const running=n=>before[n]?.state==='running';
-  const targets=[name];
-  if(name==='php' && running('supervisor')) targets.push('supervisor');
-  const proxies=name==='php'?['nginx','openresty','tengine'].filter(running):[];
-  const run=(args,v=value)=>compose(args,{[key]:v},true);
-  const up=['up','-d','--wait','--wait-timeout','120','--force-recreate','--no-build','--no-deps',...targets];
-  if(name==='nginx'&&!running('php')) throw Error('请先启动 PHP，再切换 Nginx');
-  job.stage=name==='php'?'编译 PHP 和扩展':'拉取 Nginx 镜像';
-  await run(['config','-q']);
-  const prepare=v=>run([name==='php'?'build':'pull',...targets],v);
-  const reload=async v=>{if(proxies.length) await run(['restart',...proxies],v)};
-  let changed=false;
-  try {
-    await prepare(value);
-    job.stage='重建并检查服务';
-    changed=true;
-    await run(up);
-    await run(['exec','-T',name,name==='php'?'php-fpm':'nginx','-t']);
-    await reload(value);
-    await save(text,key,value);
-  } catch(err) {
-    job.stage='恢复原版本';
-    try {
-      if(name==='php') await prepare(old);
-      if(changed) {
-        const active=targets.filter(running), inactive=targets.filter(n=>!running(n));
-        if(active.length) await run([...up.slice(0,-targets.length),...active],old);
-        if(inactive.length) await run(['stop',...inactive],old);
-        await reload(old);
-      }
-    } catch(recovery) {throw Error(`${err.message}；恢复失败：${recovery.message}`)}
-    throw Error(`${err.message}；已保留原版本 ${old}`);
-  }
+  return switchVersion({name,value,old,key,job,inspect,actual,
+    run:(args,env)=>compose(args,env,true),engine:args=>docker(args,{},true),
+    commit:()=>save(text,key,value)});
+}
+async function actual(name){
+  const cmd=name==='nginx'?['nginx','-v']:['php','-r','echo PHP_VERSION;'];
+  const result=await compose(['exec','-T',name,...cmd]);
+  return name==='nginx'?result.match(/nginx\/([\d.]+)/)?.[1]:result;
 }
 async function execute(action,name,value) {
   if(action==='switch') return change(name,value);
-  const targets=name==='core'?core:[name];
+  const targets=name==='core'?core(await readEnv()):[name];
+  if(action==='start'&&name==='supervisor')await compose(['build','php'],{},true);
   if(action==='start') return compose(['up','-d','--wait','--wait-timeout','180',...targets],{},true);
   if(action==='stop') return compose(['stop',...targets],{},true);
   return compose(['restart',...targets],{},true);
@@ -131,8 +124,12 @@ createServer(async(req,res)=>{
       try {
         const env=await readEnv();
         data.selected=config(env);
+        data.core=core(env);
         data.project=baseEnv.COMPOSE_PROJECT_NAME||setting(env,'COMPOSE_PROJECT_NAME','dnmp');
         data.services=await inspect();
+        await Promise.all(Object.keys(versions).filter(n=>data.services[n]?.state==='running').map(async n=>{
+          data.services[n].version=await actual(n).catch(()=>null);
+        }));
       } catch(e) {data.offline=e.code==='ENOENT'?'请先执行 init.ps1 初始化 .env':e.message}
       return send(200,data);
     }
@@ -140,6 +137,12 @@ createServer(async(req,res)=>{
     let body='';
     for await(const part of req){body+=part;if(body.length>1024)return send(413,{error:'请求过长'})}
     const {action,name,value}=JSON.parse(body);
+    if(action==='cancel'){
+      if(!job?.busy||job.recovering||job.committing||job.time!==value)return send(409,{error:'任务已结束或正在恢复'});
+      job.cancelled=true;
+      job.stop?.('操作已取消');
+      return send(202,job);
+    }
     if(!names.includes(name)&&name!=='core') return send(400,{error:'未知服务'});
     if(action==='logs'&&name!=='core') return send(200,{text:await compose(['logs','--no-color','--tail','100',name])});
     if(!['start','stop','restart','switch'].includes(action)||

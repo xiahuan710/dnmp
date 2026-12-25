@@ -1,0 +1,2 @@
+<?php
+echo 'DNMP OK';

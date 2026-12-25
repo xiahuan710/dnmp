@@ -22,13 +22,13 @@
     </section>
     <p id="offline" role="alert" hidden></p>
     <div id="versions"></div>
-    <section id="task" hidden><details><summary aria-live="polite"></summary><pre></pre></details></section>
+    <section id="task" hidden><details><summary aria-live="polite"></summary><pre></pre></details><button id="cancel" hidden>取消任务</button></section>
     <section class="panel">
       <div class="toolbar"><h2>组件管理</h2><input type="search" id="search" placeholder="搜索服务…" aria-label="搜索服务"></div>
       <nav id="filters"></nav>
       <div id="rows"></div>
     </section>
-    <footer>核心服务：Nginx、PHP、MySQL、Redis <span id="updated"></span></footer>
+    <footer>核心服务：<span id="core"></span> <span id="updated"></span></footer>
   </div>
 </main>
 <dialog><div class="toolbar"><h2 id="title"></h2><button id="close">关闭</button></div><pre id="message"></pre><button class="primary" id="confirm">确认执行</button></dialog>

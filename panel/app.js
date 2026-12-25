@@ -48,6 +48,7 @@ function renderRows(){
 }
 function render(){
   $('project').textContent=state.project;
+  $('core').textContent=state.core?.map(display).join('、')||'—';
   const all=Object.values(state.groups).flat();
   const running=all.filter(n=>state.services[n]?.state==='running').length;
   $('summary').textContent=state.offline?`${all.length} 个服务 · Docker 未连接`:`${running} / ${all.length} 个服务运行中`;
@@ -55,7 +56,7 @@ function render(){
   if(!$('versions').children.length){
     for(const [name,options] of Object.entries(state.versions)){
       const card=element('section','','card '+name),left=element('div'),select=element('select');
-      left.append(element('small',display(name)),element('strong',''));
+      left.append(element('small',display(name)),element('strong',''),element('small',''));
       select.id='select-'+name;select.setAttribute('aria-label',display(name)+' 目标版本');
       for(const v of options)select.add(new Option(v+(name==='nginx'?(v===options[0]?' 主线':' 稳定') : ''),v));
       select.value=state.selected[name]||options[0];
@@ -70,14 +71,17 @@ function render(){
   for(const name of Object.keys(state.versions)){
     const card=document.querySelector('.card.'+name),sel=$('select-'+name);
     card.querySelector('strong').textContent=state.selected[name]||'—';
+    const info=state.services[name];
+    card.querySelector('small:last-child').textContent=info?.state==='running'?`运行：${info.version||'未知'}`:'未运行';
     sel.disabled=!!state.offline||!!state.job?.busy;
-    const sync=()=>{card.querySelector('button').disabled=sel.disabled||sel.value===state.selected[name]};
+    const sync=()=>{card.querySelector('button').disabled=sel.disabled||!sel.value||(sel.value===state.selected[name]&&(!info?.version||info.version===sel.value))};
     sel.onchange=sync;sync();
   }
   document.querySelectorAll('.heading [data-action]').forEach(b=>b.disabled=!!state.offline||!!state.job?.busy);
   const j=state.job;
   $('task').hidden=!j;
   if(j){
+    $('cancel').hidden=!j.busy||j.recovering||j.committing||j.cancelled;
     $('task').className=j.error?'failed':'';
     $('task').querySelector('summary').textContent=`${verbs[j.action]} ${display(j.name)} ${j.value||''} · ${j.stage}`;
     $('task').querySelector('pre').textContent=[j.detail,j.error].filter(Boolean).join('\n')||'等待 Docker 响应…';
@@ -112,7 +116,7 @@ document.addEventListener('click',async e=>{
     try{show(title,(await api(request)).text||'暂无日志')}catch(err){show('读取失败',err.message)}
     return;
   }
-  let msg=name==='core'?'Nginx、PHP、MySQL、Redis':display(name);
+  let msg=name==='core'?$('core').textContent:display(name);
   if(action==='switch'){
     request.value=$('select-'+name).value;
     msg=`${state.selected[name]} → ${request.value}\n将重建服务并保存到 .env，期间请求可能短暂中断。`+
@@ -120,6 +124,7 @@ document.addEventListener('click',async e=>{
   }else if(action==='stop')msg+='\n依赖此服务的应用可能暂时不可用。数据卷将保留。';
   show(title,msg,request);
 });
+$('cancel').onclick=()=>show('取消任务','终止当前命令。版本切换已开始重建时将尝试恢复原镜像。普通启停可能已部分生效。',{action:'cancel',value:state.job.time});
 $('confirm').onclick=async()=>{
   dialog.close();
   try{await api(pending);await refresh()}catch(e){show('操作失败',e.message)}

@@ -3,12 +3,22 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      php: ${{ steps.list.outputs.php }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: node --test tests/switch.mjs
+      - id: list
+        run: echo "php=$(jq -c .php panel/versions.json)" >> "$GITHUB_OUTPUT"
   smoke:
+    needs: versions
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.6.1', '8.5.14', '8.4.29', '8.3.38', '8.2.37']
+        php: ${{ fromJSON(needs.versions.outputs.php) }}
     env:
       PHP_VERSION: ${{ matrix.php }}
       MYSQL_PORT: '13306'
@@ -25,7 +35,7 @@ jobs:
           docker compose exec -T php composer --version
           docker compose exec -T php supervisord --version
           docker compose exec -T php php < tests/check.php
-      - if: matrix.php == '8.6.1'
+      - if: matrix.php == fromJSON(needs.versions.outputs.php)[0]
         run: |
           docker compose up -d --wait mariadb node phpmyadmin-web tengine openresty
           docker compose exec -T -e DB_HOST=mariadb php php < tests/check.php
@@ -34,7 +44,7 @@ jobs:
           grep -i 'phpMyAdmin' /tmp/admin.html
           curl -fsS http://127.0.0.1:8083/ | grep -Fx 'DNMP OK'
           curl -fsS http://127.0.0.1:8084/ | grep -Fx 'DNMP OK'
-      - if: matrix.php == '8.6.1'
+      - if: matrix.php == fromJSON(needs.versions.outputs.php)[0]
         run: node tests/panel.mjs
       - if: failure()
         run: docker compose --profile '*' logs --tail 80

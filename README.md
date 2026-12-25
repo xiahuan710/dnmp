@@ -13,9 +13,11 @@ node panel/server.mjs
 
 打开 `http://127.0.0.1:9876`，输入终端本次生成的访问码。无需安装 npm 依赖。面板独立于项目中的 Node.js 容器，关闭终端不会停止已启动的容器。已有 `.env` 不需要重建。
 
-- **核心服务**：一键启动或停止 Nginx、PHP、MySQL 和 Redis。其余组件按名称搜索或分组管理，支持启停、重启和最近 100 行日志。启动时 Compose 会带起依赖。停止数据库或 PHP 前请检查依赖它的应用。
+- **核心服务**：一键启停 Nginx、PHP、Redis 和 `DB_HOST` 指定的 MySQL 或 MariaDB。外部数据库不参与启停。其余组件按名称搜索或分组管理，支持启停、重启和最近 100 行日志。
 - **切换版本**：选择目标版本并确认。Nginx 支持 1.31.11 主线和 1.30.9 稳定线，切换前先启动 PHP。PHP 支持下方五个版本。面板拉取或构建镜像、重建容器并检查配置，成功后保存 `.env`。切换 PHP 时同步重建运行中的 Supervisor，并重启已运行的 Nginx、Tengine 和 OpenResty。失败时尝试恢复原版本；首次编译需几分钟，请保持面板进程运行。
-- **入口**：访问 phpMyAdmin 时启动 `phpMyAdmin Web`，它会带起 FPM。面板只切换主站 Nginx，不改变管理工具自己的 Web 镜像。面板中的版本号表示 `.env` 的目标版本，运行状态和映射端口来自 Compose。
+- **升级旧项目**：先执行 `docker compose up -d --build --force-recreate php nginx`，其他运行中的代理也需重建以加载新配置。自定义站点须保留 `services/nginx/default.conf` 中的 `/_dnmp_health`。PHP 与 Supervisor 共用按项目和版本标记的镜像，单独用命令行启动 Supervisor 前先执行 `docker compose build php`。
+- **验证与恢复**：面板分别显示配置与实测版本。切换前标记原容器镜像，检查新版本、配置和运行中代理的 HTTP → FastCGI 响应，再写入 `.env`。没有运行中的代理时仅检查 PHP。失败时从本地镜像恢复，不重新编译或拉取。恢复也失败时任务详情保留镜像标签。构建限时 30 分钟，其他变更命令限时 5 分钟；取消普通启停后请核对已生效的操作。
+- **入口**：访问 phpMyAdmin 时启动 `phpMyAdmin Web`，它会带起 FPM。面板只切换主站 Nginx，不改变管理工具自己的 Web 镜像。可选版本与 CI 构建矩阵由 `panel/versions.json` 管理。
 - **远程访问**：在 Docker 主机运行面板，本地执行 `ssh -N -L 9876:127.0.0.1:9876 用户名@服务器` 后访问同一地址。面板只监听回环地址；可通过宿主机环境变量 `PANEL_PORT` 改端口，或通过 `PANEL_TOKEN` 指定随机访问码（24–128 位字母、数字、短横线、下划线）。访问码拥有本项目管理权限，避免写入仓库或公网暴露面板。
 
 设计参考：[Dockge](https://github.com/louislam/dockge) 的 Compose 文件管理方式和 [1Panel](https://github.com/1Panel-dev/1Panel) 的容器管理功能。面板直接使用当前目录的 Compose 文件与 `.env`，仍可使用下列命令行流程。
