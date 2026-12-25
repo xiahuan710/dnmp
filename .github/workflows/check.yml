@@ -24,8 +24,7 @@ jobs:
       MYSQL_PORT: '13306'
     steps:
       - uses: actions/checkout@v7.0.1
-      - shell: pwsh
-        run: ./init.ps1
+      - run: node init.mjs
       - run: docker compose --profile '*' config -q
       - run: docker compose up -d --build --wait --wait-timeout 240
       - run: |

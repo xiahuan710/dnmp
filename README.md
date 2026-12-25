@@ -4,12 +4,16 @@
 
 ## 网页管理面板
 
-在安装了 Docker Compose 和 Node.js 22 或更高版本的宿主机上，进入项目目录执行：
+优先在 Linux 宿主机上使用。安装 Docker Engine、Compose 插件及 Node.js 22 或更高版本，确保启动面板的用户能执行 `docker compose ps`，并能写入项目目录和 `.env`。项目里的 Node.js 容器不能代替宿主机上的 Node.js。
 
-```powershell
-if (!(Test-Path .env)) { ./init.ps1 }
+在项目根目录执行（Linux 和 Windows 通用）：
+
+```sh
+node init.mjs
 node panel/server.mjs
 ```
+
+Linux 服务器上保持面板进程运行，在个人电脑另开终端执行 `ssh -N -L 127.0.0.1:9876:127.0.0.1:9876 用户名@服务器地址`。浏览器打开下面的本机地址，使用服务器终端显示的访问码，无需用户名。若本机 9876 已占用，服务器用 `PANEL_PORT=19879 node panel/server.mjs` 启动，隧道两端及浏览器也都改用 19879。面板校验请求的 Host，两个端口应一致。
 
 打开 `http://127.0.0.1:9876`，输入终端本次生成的访问码。无需安装 npm 依赖。面板独立于项目中的 Node.js 容器，关闭终端不会停止已启动的容器。已有 `.env` 不需要重建。
 
@@ -22,7 +26,22 @@ node panel/server.mjs
 
 设计参考：[Dockge](https://github.com/louislam/dockge) 的 Compose 文件管理方式和 [1Panel](https://github.com/1Panel-dev/1Panel) 的容器管理功能。面板直接使用当前目录的 Compose 文件与 `.env`，仍可使用下列命令行流程。
 
-## 首次运行
+## 首次运行（Linux）
+
+```sh
+git clone https://github.com/xiahuan710/dnmp.git
+cd dnmp
+node init.mjs
+docker compose --profile '*' config -q
+docker compose up -d --build --wait
+curl -fsS http://127.0.0.1:8080/
+docker compose exec -T php php < tests/check.php
+node panel/server.mjs
+```
+
+`node init.mjs` 在 Linux 下以 0600 权限创建 `.env`，重复执行会保留已有配置。站点和挂载的配置文件需允许容器内对应用户读取；应用需要写入的缓存和上传目录要单独授权。MySQL 的字符集、排序规则和包大小由 `compose.yaml` 的 `mysql.command` 设置。
+
+## 首次运行（Windows PowerShell）
 
 ```powershell
 git clone https://github.com/xiahuan710/dnmp.git
@@ -34,7 +53,7 @@ Invoke-RestMethod http://127.0.0.1:8080/
 Get-Content -Raw tests/check.php | docker compose exec -T php php
 ```
 
-首页应显示 `DNMP OK`。第二项检查 PHP 扩展、数据库查询和 Redis 连接。初始化脚本只创建一次 `.env`，生成四个独立随机密码。没有 PowerShell 时，复制 `.env.example` 为 `.env`，自行填写四个密码，建议使用随机十六进制字符串。
+首页应显示 `DNMP OK`。第二项检查 PHP 扩展、数据库查询和 Redis 连接。初始化脚本只创建一次 `.env`，生成四个独立随机密码。没有 Node.js 和 PowerShell 时，可复制 `.env.example` 为 `.env`，自行填写四个密码，再用命令行管理容器。
 
 将项目放入 `www` 或修改 `WEB_ROOT`。PHP 容器工作目录为 `/var/www/html`。Laravel 等框架应挂载整个项目，并将 `services/nginx/default.conf` 的 `root` 改为 `/var/www/html/public`。应用使用 `mysql:3306` 和 `redis:6379`，数据库名、账号和密码通过 `DB_DATABASE`、`DB_USERNAME`、`DB_PASSWORD` 注入。宿主机访问 MySQL 使用 `127.0.0.1:3306`。
 

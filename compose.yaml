@@ -36,6 +36,8 @@ services:
       retries: 12
   mysql:
     image: mysql:${MYSQL_VERSION:-26.10.0.1}
+    # Windows 绑定挂载的 cnf 可能被 MySQL 判为全局可写并忽略。
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--max-allowed-packet=64M"]
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-app}
       MYSQL_USER: ${MYSQL_USER:-app}
@@ -44,7 +46,6 @@ services:
     ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
     volumes:
       - ${MYSQL_VOLUME:-mysql26}:/var/lib/mysql
-      - ./services/mysql/my.cnf:/etc/mysql/conf.d/dnmp.cnf:ro
     healthcheck:
       test: ["CMD-SHELL", 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql -h127.0.0.1 -u"$${MYSQL_USER}" "$${MYSQL_DATABASE}" -e "SELECT 1"']
       interval: 5s

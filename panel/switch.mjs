@@ -40,8 +40,8 @@ export async function switchVersion({name,value,old,key,job,inspect,actual,run,e
     for(const n of targets){
       if(!before[n])continue;
       if(!['running','exited','created'].includes(before[n].state))throw Error(`${n} 状态异常，无法切换`);
-      const expected=await engine(['container','inspect','--format',
-        '{{with index .Config.Labels "com.docker.compose.image"}}{{.}}{{else}}{{.Image}}{{end}}',before[n].id]);
+      // Compose 标签可能记录平台清单摘要；与 image inspect .Id 对比要用容器 .Image。
+      const expected=await engine(['container','inspect','--format','{{.Image}}',before[n].id]);
       const source=before[n].image;
       if(!source)throw Error(`${n} 容器没有可用的镜像引用`);
       const tag=`dnmp-rollback:${randomUUID()}`;

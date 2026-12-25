@@ -71,8 +71,7 @@ for(const moved of [false,true]){
       inspect:async()=>({php:{state:'running'},nginx:{state:'running',id:'n',image:source,port:8080}}),
       engine:async args=>{
         if(args[0]==='container'){
-          assert.match(args[3],/com\.docker\.compose\.image/);
-          return 'sha256:original';
+          return args[3]==='{{.Image}}'?'sha256:original':'sha256:platform-manifest';
         }
         if(args[1]==='inspect')return images.get(args.at(-1));
         if(args[1]==='rm')return images.delete(args[2]);

@@ -130,7 +130,7 @@ createServer(async(req,res)=>{
         await Promise.all(Object.keys(versions).filter(n=>data.services[n]?.state==='running').map(async n=>{
           data.services[n].version=await actual(n).catch(()=>null);
         }));
-      } catch(e) {data.offline=e.code==='ENOENT'?'请先执行 init.ps1 初始化 .env':e.message}
+      } catch(e) {data.offline=e.code==='ENOENT'?'请先执行 node init.mjs 初始化 .env':e.message}
       return send(200,data);
     }
     if(req.method!=='POST'||req.url!=='/api/action') return send(404,{error:'未知请求'});
@@ -153,6 +153,10 @@ createServer(async(req,res)=>{
       .finally(()=>{job.busy=false});
     send(202,job);
   }catch(e){send(400,{error:e.message})}
+}).on('error',error=>{
+  if(error.code!=='EADDRINUSE')throw error;
+  console.error(`端口 ${port} 已被占用，请设置 PANEL_PORT 后重新启动面板。`);
+  process.exitCode=1;
 }).listen(port,'127.0.0.1',()=>{
   console.log(`DNMP 面板 http://127.0.0.1:${port}`);
   if(!process.env.PANEL_TOKEN) console.log(`访问码：${token}`);
