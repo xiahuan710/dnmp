@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNMP · 服务管理</title>
+<link rel="stylesheet" href="/style.css">
+<body>
+<header><div class="bar"><div class="brand"><i>▰</i> DNMP <span> / 服务管理</span></div>
+<button id="logout" hidden>退出</button></div></header>
+<main>
+  <section id="login">
+    <div class="eyebrow">DNMP &nbsp; / &nbsp; LOCAL CONSOLE</div>
+    <h1>连接开发环境</h1>
+    <p>输入启动面板时终端显示的访问码。</p>
+    <form><input id="key" type="password" placeholder="访问码" autocomplete="current-password" required><button class="primary">进入面板</button></form>
+    <p id="error" role="alert"></p>
+  </section>
+  <div id="dashboard" hidden>
+    <section class="heading">
+      <div><div class="eyebrow" id="project"></div><h1>服务概览</h1><div id="summary"></div></div>
+      <div class="actions"><button id="refresh">刷新</button><button data-action="stop" data-name="core">停止核心服务</button><button class="primary" data-action="start" data-name="core">启动核心服务</button></div>
+    </section>
+    <p id="offline" role="alert" hidden></p>
+    <div id="versions"></div>
+    <section id="task" hidden><details><summary aria-live="polite"></summary><pre></pre></details></section>
+    <section class="panel">
+      <div class="toolbar"><h2>组件管理</h2><input type="search" id="search" placeholder="搜索服务…" aria-label="搜索服务"></div>
+      <nav id="filters"></nav>
+      <div id="rows"></div>
+    </section>
+    <footer>核心服务：Nginx、PHP、MySQL、Redis <span id="updated"></span></footer>
+  </div>
+</main>
+<dialog><div class="toolbar"><h2 id="title"></h2><button id="close">关闭</button></div><pre id="message"></pre><button class="primary" id="confirm">确认执行</button></dialog>
+<script src="/app.js"></script>
+</body></html>

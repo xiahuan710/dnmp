@@ -2,6 +2,24 @@
 
 默认启动 Nginx 1.31.11、PHP-FPM 8.6.1、MySQL 26.10.0.1 和 Redis 8.12.2。版本核对日期：2026-12-25。需要 Docker Engine（Linux 容器）和支持 `--wait` 的 Docker Compose 插件。
 
+## 网页管理面板
+
+在安装了 Docker Compose 和 Node.js 22 或更高版本的宿主机上，进入项目目录执行：
+
+```powershell
+if (!(Test-Path .env)) { ./init.ps1 }
+node panel/server.mjs
+```
+
+打开 `http://127.0.0.1:9876`，输入终端本次生成的访问码。无需安装 npm 依赖。面板独立于项目中的 Node.js 容器，关闭终端不会停止已启动的容器。已有 `.env` 不需要重建。
+
+- **核心服务**：一键启动或停止 Nginx、PHP、MySQL 和 Redis。其余组件按名称搜索或分组管理，支持启停、重启和最近 100 行日志。启动时 Compose 会带起依赖。停止数据库或 PHP 前请检查依赖它的应用。
+- **切换版本**：选择目标版本并确认。Nginx 支持 1.31.11 主线和 1.30.9 稳定线，切换前先启动 PHP。PHP 支持下方五个版本。面板拉取或构建镜像、重建容器并检查配置，成功后保存 `.env`。切换 PHP 时同步重建运行中的 Supervisor，并重启已运行的 Nginx、Tengine 和 OpenResty。失败时尝试恢复原版本；首次编译需几分钟，请保持面板进程运行。
+- **入口**：访问 phpMyAdmin 时启动 `phpMyAdmin Web`，它会带起 FPM。面板只切换主站 Nginx，不改变管理工具自己的 Web 镜像。面板中的版本号表示 `.env` 的目标版本，运行状态和映射端口来自 Compose。
+- **远程访问**：在 Docker 主机运行面板，本地执行 `ssh -N -L 9876:127.0.0.1:9876 用户名@服务器` 后访问同一地址。面板只监听回环地址；可通过宿主机环境变量 `PANEL_PORT` 改端口，或通过 `PANEL_TOKEN` 指定随机访问码（24–128 位字母、数字、短横线、下划线）。访问码拥有本项目管理权限，避免写入仓库或公网暴露面板。
+
+设计参考：[Dockge](https://github.com/louislam/dockge) 的 Compose 文件管理方式和 [1Panel](https://github.com/1Panel-dev/1Panel) 的容器管理功能。面板直接使用当前目录的 Compose 文件与 `.env`，仍可使用下列命令行流程。
+
 ## 首次运行
 
 ```powershell
