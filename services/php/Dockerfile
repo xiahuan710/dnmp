@@ -14,10 +14,21 @@ RUN set -eu; \
     apk add --no-cache imagemagick-libs libmemcached-libs; \
     apk add --no-cache --virtual .ext-build $PHPIZE_DEPS linux-headers imagemagick-dev libmemcached-dev cyrus-sasl-dev zlib-dev; \
     cd /tmp; \
+    apply_fix() { \
+      curl -fsSL --retry 3 "https://github.com/$1.diff" -o /tmp/fix.diff; \
+      echo "$2  /tmp/fix.diff" | sha256sum -c -; \
+      git -C "${archive%.tgz}" apply /tmp/fix.diff; \
+    }; \
     while read -r digest archive; do \
       curl -fsSL --retry 3 "https://pecl.php.net/get/$archive" -o "$archive"; \
       echo "$digest  $archive" | sha256sum -c -; \
       tar xzf "$archive"; \
+      if [ "$(php -r 'echo PHP_VERSION_ID;')" -ge 80600 ]; then \
+        case "$archive" in \
+          imagick-3.8.1.tgz) apply_fix Imagick/imagick/commit/b580a705e2c879924bfaee2e1ed3a93c9cb3fcfb 766fcf27b0371c08af9cecf045df29afb7bbda458b03d6e9ce755c9f7791dc4f ;; \
+          memcached-3.4.0.tgz) apply_fix php-memcached-dev/php-memcached/commit/3c73b4f0abe5bbfbbbe686f44a8ae52fcd3e67ee baef63e2fed0e969a1113dc1ad7e1c223e70f0764637bff142143b2ee0c79c78 ;; \
+        esac; \
+      fi; \
       (cd "${archive%.tgz}" && phpize && ./configure && make -j2 && make install) </dev/null; \
       docker-php-ext-enable "${archive%%-*}"; \
       rm -rf "${archive%.tgz}" "$archive"; \

@@ -34,6 +34,26 @@ Get-Content -Raw tests/check.php | docker compose exec -T php php
 
 切换数据库要同时设置版本和卷名。先导出业务数据库，再导入独立新卷；不要把旧数据目录直接交给另一主版本。账号和密码只在空卷首次初始化时生效。切换后执行 `docker compose up -d --build --force-recreate --wait`。普通 `docker compose down` 保留数据卷。
 
+## MariaDB 与 Node.js
+
+在 `.env` 添加 `COMPOSE_PROFILES=mariadb,node,admin` 后执行 `docker compose up -d --build --wait`，也可在命令行按需选择：
+
+```powershell
+docker compose --profile mariadb --profile node up -d --build --wait
+Get-Content -Raw tests/check.php | docker compose exec -T -e DB_HOST=mariadb php php
+Invoke-RestMethod http://127.0.0.1:3000/
+```
+
+MariaDB 13.1.2 与 MySQL 独立存储，可同时启动。容器连接 `mariadb:3306`，宿主机连接 `127.0.0.1:3307`。默认复用 `MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD`，可在首次启动前独立设置 `MARIADB_ROOT_PASSWORD`。在 `.env` 设置 `DB_HOST=mariadb` 并重新创建 PHP 服务即可切换应用数据库。只使用 MariaDB 时运行 `docker compose up -d --build nginx php redis mariadb`。phpMyAdmin 登录页可选择已启动的数据库。
+
+Node.js 默认挂载 `./www`。没有 `package.json` 时提供版本检查页。有项目时将 `NODE_ROOT` 指向其目录，先执行 `docker compose run --rm node npm ci`（无锁文件用 `npm install`），再执行 `docker compose up -d node`。默认执行 `npm run dev`，用 `NODE_SCRIPT` 改为其他脚本。依赖存入专用卷，避免与宿主机混用。服务应监听 `0.0.0.0`，容器内端口由 `NODE_CONTAINER_PORT` 指定，宿主机端口由 `NODE_PORT` 指定。Vite 项目可将脚本设为 `vite --host 0.0.0.0 --port 5173`，并设 `NODE_CONTAINER_PORT=5173`。
+
+## 镜像选择
+
+使用正式发行版，排除 alpha、beta、RC。Nginx 使用主线正式版，MySQL 使用 Innovation 正式版。PHP-FPM、Supervisor、Tengine 使用 Alpine 3.25；Nginx、OpenResty、Redis、Memcached、RabbitMQ、Node.js、phpMyAdmin 和 Mongo Express 使用上游 Alpine 镜像。MySQL、MariaDB、MongoDB、Elastic Stack 和 phpRedisAdmin 使用各自上游发行镜像。phpMyAdmin 由独立 Nginx 转发到 PHP-FPM。
+
+PHP 扩展安装器为 2.13.4。Imagick 3.8.1、Memcached 3.4.0 和 Redis 6.4.0 按 `services/php/extensions.sha256` 校验源码后编译，升级时同时更新文件名和摘要。PHP 8.6 额外应用 Imagick #795 和 php-memcached #580 的上游兼容补丁，均固定提交并校验摘要。
+
 ## 可选组件
 
 例如 `docker compose --profile admin --profile cache up -d`。停止全部服务用 `docker compose --profile '*' down`。
@@ -46,8 +66,9 @@ Get-Content -Raw tests/check.php | docker compose exec -T php php
 | tengine | Tengine 3.2.1 源码构建 | 本机 8084 |
 | queue | RabbitMQ 4.4.2 | rabbitmq:5672；管理端 15672，app / RABBIT_PASSWORD |
 | mongo | MongoDB 9.0.9、Mongo Express 1.0.2 | mongodb:27017；管理端 8085，admin / MONGO_PASSWORD |
-| node | Node.js 26.15.1 | `docker compose run --rm node npm ci` |
-| worker | Supervisor | 复制 `services/supervisor/worker.conf.example` 为 `worker.conf` 并修改任务命令 |
+| mariadb | MariaDB 13.1.2 | 本机 3307，独立卷 mariadb13 |
+| node | Node.js 26.15.1 LTS | 本机 3000，支持 npm 项目脚本 |
+| worker | Supervisor 4.3.0 | 复制 `services/supervisor/worker.conf.example` 为 `worker.conf` 并修改任务命令 |
 | elk | Elasticsearch、Logstash、Kibana 9.6.0 | 内网 logstash:5000 按行接收 JSON；本机 5601。需额外内存 |
 
 ```powershell
