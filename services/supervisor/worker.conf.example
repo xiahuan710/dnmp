@@ -1,0 +1,8 @@
+[program:worker]
+command=/usr/local/bin/php /var/www/html/worker.php
+user=www-data
+autostart=true
+autorestart=true
+redirect_stderr=true
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0

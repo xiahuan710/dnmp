@@ -1,0 +1,30 @@
+name: DNMP
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.6.1', '8.5.14', '8.4.29', '8.3.38', '8.2.37']
+    env:
+      PHP_VERSION: ${{ matrix.php }}
+      MYSQL_PORT: '13306'
+    steps:
+      - uses: actions/checkout@v6
+      - shell: pwsh
+        run: ./init.ps1
+      - run: docker compose --profile '*' config -q
+      - run: docker compose up --build --wait --wait-timeout 240
+      - run: |
+          curl -fsS --retry 5 http://127.0.0.1:8080/ | grep -Fx 'DNMP OK'
+          docker compose exec -T nginx nginx -t
+          docker compose exec -T php php-fpm -t
+          docker compose exec -T php composer --version
+          docker compose exec -T php php < tests/check.php
+      - if: failure()
+        run: docker compose logs --tail 80
+      - if: always()
+        run: docker compose down -v

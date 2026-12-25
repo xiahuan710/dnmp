@@ -1,0 +1,158 @@
+x-web: &web
+  depends_on:
+    php: {condition: service_healthy}
+  volumes:
+    - ${WEB_ROOT:-./www}:/var/www/html:ro
+    - ./services/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+
+x-php: &php
+  build:
+    context: ./services/php
+    args:
+      PHP_VERSION: ${PHP_VERSION:-8.6.1}
+  volumes:
+    - ${WEB_ROOT:-./www}:/var/www/html
+  environment:
+    DB_HOST: mysql
+    DB_DATABASE: ${MYSQL_DATABASE:-app}
+    DB_USERNAME: ${MYSQL_USER:-app}
+    DB_PASSWORD: ${MYSQL_PASSWORD:?请先初始化 .env}
+    REDIS_HOST: redis
+
+services:
+  nginx:
+    <<: *web
+    image: nginx:1.31.11-alpine
+    ports: ["127.0.0.1:${HTTP_PORT:-8080}:80"]
+  php:
+    <<: *php
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1',9000) ? 0 : 1);"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  mysql:
+    image: mysql:${MYSQL_VERSION:-26.10.0.1}
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-app}
+      MYSQL_USER: ${MYSQL_USER:-app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请先初始化 .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先初始化 .env}
+    ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
+    volumes:
+      - ${MYSQL_VOLUME:-mysql26}:/var/lib/mysql
+      - ./services/mysql/my.cnf:/etc/mysql/conf.d/dnmp.cnf:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$${MYSQL_PASSWORD}" mysql -h127.0.0.1 -u"$${MYSQL_USER}" "$${MYSQL_DATABASE}" -e "SELECT 1"']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+  redis:
+    image: redis:8.12.2-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["cache:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+  memcached:
+    profiles: [cache]
+    image: memcached:1.6.47-alpine
+  phpmyadmin:
+    profiles: [admin]
+    image: phpmyadmin:5.2.3-apache
+    environment: {PMA_HOST: mysql}
+    depends_on:
+      mysql: {condition: service_healthy}
+    ports: ["127.0.0.1:8081:80"]
+  phpredisadmin:
+    profiles: [admin]
+    image: erikdubbelboer/phpredisadmin:1.29.0
+    environment: {REDIS_1_HOST: redis}
+    depends_on: [redis]
+    ports: ["127.0.0.1:8082:80"]
+  openresty:
+    <<: *web
+    profiles: [openresty]
+    image: openresty/openresty:1.31.9.1-2-alpine-fat
+    ports: ["127.0.0.1:8083:80"]
+  tengine:
+    <<: *web
+    profiles: [tengine]
+    build: ./services/tengine
+    ports: ["127.0.0.1:8084:80"]
+  rabbitmq:
+    profiles: [queue]
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: app
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-${MYSQL_PASSWORD}}
+    volumes: ["queue:/var/lib/rabbitmq"]
+    ports: ["127.0.0.1:15672:15672"]
+  mongodb:
+    profiles: [mongo]
+    image: mongo:9.0.9-resolute
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-${MYSQL_ROOT_PASSWORD}}
+    volumes: ["mongo:/data/db"]
+  mongo-express:
+    profiles: [mongo]
+    image: mongo-express:1.0.2-20-alpine3.19
+    depends_on: [mongodb]
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://admin:${MONGO_PASSWORD:-${MYSQL_ROOT_PASSWORD}}@mongodb:27017/?authSource=admin
+      ME_CONFIG_BASICAUTH_ENABLED: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_PASSWORD:-${MYSQL_ROOT_PASSWORD}}
+    ports: ["127.0.0.1:8085:8081"]
+  node:
+    profiles: [node]
+    image: node:26.15.1-alpine
+    working_dir: /app
+    volumes: ["${WEB_ROOT:-./www}:/app"]
+    command: ["tail", "-f", "/dev/null"]
+  supervisor:
+    <<: *php
+    profiles: [worker]
+    command: ["supervisord", "-n", "-c", "/etc/supervisor/supervisord.conf"]
+    volumes:
+      - ${WEB_ROOT:-./www}:/var/www/html
+      - ./services/supervisor:/etc/supervisor/conf.d:ro
+  elasticsearch:
+    profiles: [elk]
+    image: elasticsearch:9.6.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes: ["search:/usr/share/elasticsearch/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9200"]
+      interval: 10s
+      retries: 20
+  kibana:
+    profiles: [elk]
+    image: kibana:9.6.0
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+    ports: ["127.0.0.1:5601:5601"]
+  logstash:
+    profiles: [elk]
+    image: logstash:9.6.0
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    volumes: ["./services/logstash:/usr/share/logstash/pipeline:ro"]
+volumes:
+  mysql26:
+  mysql97:
+  mysql84:
+  mysql80:
+  mysql57:
+  cache:
+  mongo:
+  queue:
+  search:
