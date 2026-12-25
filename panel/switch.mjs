@@ -27,7 +27,8 @@ export async function switchVersion({name,value,old,key,job,inspect,actual,run,e
   const targets=php&&running('supervisor')?[name,'supervisor']:[name];
   const proxies=php?['nginx','openresty','tengine'].filter(running):[];
   const active=targets.filter(running);
-  const env={[key]:value}, restore={[key]:old}, tags=[];
+  const env={[key]:value}, restore={[key]:old}, tags=[], backups=[];
+  const imageId=ref=>engine(['image','inspect','--format','{{.Id}}',ref]);
   const up=['up','-d','--wait','--wait-timeout','120','--force-recreate','--no-build','--pull','never','--no-deps'];
   const reload=async vars=>{
     if(proxies.length)await run(['restart',...proxies],vars);
@@ -39,11 +40,19 @@ export async function switchVersion({name,value,old,key,job,inspect,actual,run,e
     for(const n of targets){
       if(!before[n])continue;
       if(!['running','exited','created'].includes(before[n].state))throw Error(`${n} 状态异常，无法切换`);
-      const id=await engine(['container','inspect','--format','{{.Image}}',before[n].id]);
+      const expected=await engine(['container','inspect','--format',
+        '{{with index .Config.Labels "com.docker.compose.image"}}{{.}}{{else}}{{.Image}}{{end}}',before[n].id]);
+      const source=before[n].image;
+      if(!source)throw Error(`${n} 容器没有可用的镜像引用`);
       const tag=`dnmp-rollback:${randomUUID()}`;
-      await engine(['image','tag',id,tag]);
+      // 多平台镜像的容器摘要不一定能直接用于 docker image tag。
+      const current=await imageId(source).catch(()=>null);
+      await engine(['image','tag',current===expected?source:expected,tag]);
       tags.push(tag);
-      restore[`DNMP_${n.toUpperCase()}_IMAGE`]=tag;
+      if(await imageId(tag)!==expected)throw Error(`${n} 回滚镜像与原镜像不一致`);
+      const imageKey=`DNMP_${n.toUpperCase()}_IMAGE`;
+      restore[imageKey]=tag;
+      backups.push({source,expected,imageKey});
     }
     job.stage=php?'编译 PHP 和扩展':'拉取 Nginx 镜像';
     await run([php?'build':'pull',name],env);
@@ -63,6 +72,10 @@ export async function switchVersion({name,value,old,key,job,inspect,actual,run,e
     job.recovering=true;
     job.stage='恢复原镜像';
     try{
+      // 原引用仍然有效时，避免恢复后的容器引用即将清理的临时标签。
+      for(const {source,expected,imageKey} of backups){
+        if(await imageId(source).catch(()=>null)===expected)restore[imageKey]=source;
+      }
       if(active.length)await run([...up,...active],restore);
       if(!running(name)){
         if(before[name])await run(['create','--force-recreate','--no-build','--pull','never',name],restore);
