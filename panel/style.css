@@ -8,7 +8,12 @@ main,.bar{max-width:1160px;padding:0 32px;margin:auto}
 .brand{font-weight:750;font-size:19px;letter-spacing:.6px}
 .brand i{color:#65e0b9;font-size:27px}
 .brand span,#logout{color:#c0d2da;font-size:14px;font-weight:400}
-#logout{background:transparent;border-color:#45606b}
+#account button{background:transparent;border-color:#45606b}
+#passwordDialog{max-width:420px}
+#passwordForm{display:grid;grid-template-columns:100%;gap:14px;margin-top:20px}
+#passwordForm input{display:block;width:100%;margin-top:5px}
+#passwordError{color:#ab3935}
+@media(max-width:520px){.brand span{display:none}}
 h1{font-size:30px;letter-spacing:-.6px;margin:3px 0}
 h2{font-size:18px}
 .heading{margin:35px 0 24px;align-items:flex-end}
@@ -29,13 +34,19 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid 
 small,#summary,footer,#login p,.empty{display:block;color:var(--muted)}
 small{font-size:13px;overflow-wrap:anywhere}
 .toolbar{padding:21px 24px 15px}
+.panel>.toolbar{flex-wrap:wrap}
+#checkUpdates{margin-right:auto}
+#updateStatus{padding:0 24px 12px;font-size:13px;color:#516772}
+.name .update{margin-top:6px;color:#00695b;border-color:#9acdc4}
 nav{display:flex;gap:8px;overflow:auto;padding:0 24px 18px}
 nav button{white-space:nowrap;border:0;color:var(--muted);min-height:32px;padding:6px 13px}
 nav .selected,.start,.on{background:#e1f6ef;color:#08735f}
-.row{display:grid;grid-template-columns:minmax(0,1fr) 18% 15% auto;align-items:center;gap:12px;padding:16px 24px;border-top:1px solid #e7edef}
+.row,.componentHead{display:grid;grid-template-columns:minmax(0,1fr) 14% 16% 272px;align-items:center;gap:12px;padding:16px 24px;border-top:1px solid #e7edef}
+.componentHead{background:#f5f8fa;color:#526575;font-size:13px;font-weight:600;padding-block:10px}
+.row .actions{justify-content:flex-start;gap:8px;flex-wrap:wrap}
+.row>code{overflow-wrap:anywhere}
 .row:hover{background:#fafcfc}
 .row button{min-height:32px;padding:5px 12px;font-size:13px}
-.logs{border:0;background:none;color:var(--muted)}
 .stop{color:#ae3a38}
 .badge{justify-self:start;font-size:13px;padding:4px 10px;border-radius:50px}
 .badge:not(.on){color:#647583;background:#eef2f5}
@@ -49,16 +60,60 @@ dialog{width:min(600px,94%);padding:24px;color:inherit}
 dialog::backdrop{background:#11293577}
 dialog .toolbar{padding:0}
 dialog pre{margin:20px 0}
+#installed{margin-top:5px;color:var(--green);font-size:13px}
+#installed div{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+#installed code{background:#edf3f5;padding:2px 6px;border-radius:4px}
+#options{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:14px 0 20px}
+#options label{display:flex;gap:7px;align-items:center;cursor:pointer;padding:7px;background:#f4f7f8;border-radius:6px}
+#extensions input[type=checkbox]{min-height:0;padding:0;accent-color:var(--green)}
+#extensions>label{display:flex;align-items:flex-start;gap:8px;margin-bottom:16px;cursor:pointer}
+#rebuild{flex:none;width:14px;height:14px;margin:calc((1lh - 14px)/2) 0 0}
+#extensions small{margin-top:6px}
+.views{display:flex;gap:6px;margin:18px 0 12px;flex-wrap:wrap}
+#siteNote{padding:0 20px 16px;overflow-wrap:anywhere}
+#siteCount{margin-right:auto}
+#siteForm,#tlsFields,.siteGrid{display:grid;gap:12px;min-width:0}
+#siteForm{margin-top:18px;grid-template-columns:minmax(0,1fr)}
+#siteDialog{width:min(780px,95%)}
+#originalSettings,#originalSettings fieldset{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+#originalSettings fieldset{border:1px solid var(--line);border-radius:10px;padding:14px;margin:0}
+#originalSettings legend{font-weight:600;max-width:100%;padding:0 6px}
+#originalSettings h4{margin:6px 0 0;border-bottom:1px solid var(--line);padding-bottom:5px}
+#originalSettings label{display:block;overflow:hidden}
+#originalSettings :is(input,select){font-family:monospace;min-width:0;border:1px solid #92aabd;background:white;color:#15344b;min-height:42px}
+#originalSettings input[readonly]{background:#f0f4f7;color:#425b70;border-color:#c6d2dd;cursor:text}
+#originalSettings :is(input,select):focus{outline:2px solid var(--green);outline-offset:-2px}
+#originalSettings .siteModified :is(input,select){border-color:var(--green);background:#effbf6}
+#saveSite{position:sticky;bottom:0;box-shadow:0 0 0 6px white}
+.siteGrid{grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr))}
+#siteForm label{min-width:0;align-self:center}
+#siteForm :is(input:not([type=checkbox]),select){display:block;width:100%;margin-top:5px}
+#siteForm input[type=checkbox]{min-height:0;vertical-align:middle;accent-color:var(--green)}
+#siteRows a{color:var(--green);font-weight:600}
+#siteError{color:#ae3a38}
+.views [aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+#containerCount{margin-right:auto}
+.containerRow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,46%);gap:16px;align-items:center;padding:16px 24px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.containerRow .actions{justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.containerRow button{font-size:13px;min-height:32px;padding:5px 10px}
+.containerStop{color:#ae3a38}
+.containerStart,.createStart,.buildStart{color:var(--green);background:#e1f6ef}
 #login{margin:12vh auto;padding:36px;max-width:480px}
 #login p{margin:14px 0}
 #login #error{color:#ab3935}
 form input{min-width:0;flex:1}
 [hidden]{display:none!important}
 @media(max-width:880px){
+  .containerRow{grid-template-columns:minmax(0,1fr) auto;padding:16px;gap:10px}
+  .containerRow .actions{grid-column:1/-1;justify-content:flex-start}
+  #containerSearch{flex:1;min-width:120px}
   #versions{grid-template-columns:1fr}
   .heading{align-items:flex-start;flex-direction:column}
   main,.bar{padding:0 16px}
-  .row{grid-template-columns:1fr auto}
+  .componentHead{display:none}
+  .row{grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  .row>code,.row .actions{grid-column:1/-1}
+  .row>code:before{content:"端口："}
   .row,.card,.toolbar,nav,#login{padding:16px}
   .toolbar input{width:48%}
   .badge{justify-self:end}

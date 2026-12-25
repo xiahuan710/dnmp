@@ -7,7 +7,7 @@ function New-Password {
 }
 $path = Join-Path $PSScriptRoot '.env'
 $config = [IO.File]::ReadAllText("$PSScriptRoot/.env.example")
-foreach ($key in 'MYSQL_PASSWORD','MYSQL_ROOT_PASSWORD','MONGO_PASSWORD','RABBIT_PASSWORD') {
+foreach ($key in 'MYSQL_PASSWORD','MYSQL_ROOT_PASSWORD','MONGO_PASSWORD','RABBIT_PASSWORD','REDIS_ADMIN_PASSWORD') {
     $config = $config.Replace("$key=", "$key=$(New-Password)")
 }
 $stream = [IO.File]::Open($path, [IO.FileMode]::CreateNew)

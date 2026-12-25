@@ -6,31 +6,99 @@
 <link rel="stylesheet" href="/style.css">
 <body>
 <header><div class="bar"><div class="brand"><i>▰</i> DNMP <span> / 服务管理</span></div>
-<button id="logout" hidden>退出</button></div></header>
+<div class="actions" id="account" hidden><button id="change">管理密码</button><button id="logout">退出</button></div></div></header>
 <main>
   <section id="login">
     <div class="eyebrow">DNMP &nbsp; / &nbsp; LOCAL CONSOLE</div>
     <h1>连接开发环境</h1>
-    <p>输入启动面板时终端显示的访问码。</p>
-    <form><input id="key" type="password" placeholder="访问码" autocomplete="current-password" required><button class="primary">进入面板</button></form>
+    <p id="hint">输入管理密码。首次登录请使用启动面板时的访问码。</p>
+    <form><input id="key" type="password" placeholder="管理密码或访问码" autocomplete="current-password" required><button class="primary">进入面板</button></form>
     <p id="error" role="alert"></p>
   </section>
   <div id="dashboard" hidden>
     <section class="heading">
       <div><div class="eyebrow" id="project"></div><h1>服务概览</h1><div id="summary"></div></div>
-      <div class="actions"><button id="refresh">刷新</button><button data-action="stop" data-name="core">停止核心服务</button><button class="primary" data-action="start" data-name="core">启动核心服务</button></div>
+      <div class="actions"><button id="refresh">刷新</button><button id="restartPanel">重启面板</button><button data-action="stop" data-name="core">停止核心服务</button><button class="primary" data-action="start" data-name="core">启动核心服务</button></div>
     </section>
     <p id="offline" role="alert" hidden></p>
     <div id="versions"></div>
     <section id="task" hidden><details><summary aria-live="polite"></summary><pre></pre></details><button id="cancel" hidden>取消任务</button></section>
-    <section class="panel">
-      <div class="toolbar"><h2>组件管理</h2><input type="search" id="search" placeholder="搜索服务…" aria-label="搜索服务"></div>
+    <div class="views" role="group" aria-label="管理视图">
+      <button id="componentsTab" aria-pressed="true">组件管理</button>
+      <button id="containersTab" aria-pressed="false">容器管理</button>
+      <button id="sitesTab" aria-pressed="false">网站管理</button>
+    </div>
+    <section class="panel" id="sites" hidden>
+      <div class="toolbar"><h2>网站管理</h2><small id="siteCount"></small>
+        <input type="search" id="siteSearch" placeholder="搜索域名或目录" aria-label="搜索网站">
+        <button class="primary" id="addSite">添加网站</button></div>
+      <p id="siteNote"></p><div id="siteRows"></div>
+    </section>
+    <section class="panel" id="containers" hidden>
+      <div class="toolbar">
+        <h2>容器管理</h2><small id="containerCount"></small>
+        <select id="containerFilter" aria-label="按容器状态筛选">
+          <option value="all">全部状态</option><option value="running">运行中</option>
+          <option value="stopped">已停止</option><option value="missing">未创建</option>
+          <option value="other">其他状态</option>
+        </select>
+        <input type="search" id="containerSearch" placeholder="搜索容器、镜像或 ID…" aria-label="搜索容器">
+      </div>
+      <div id="containerRows"></div>
+    </section>
+    <section class="panel" id="components">
+      <div class="toolbar"><h2>组件管理</h2><button id="checkUpdates">检查更新</button><input type="search" id="search" placeholder="搜索服务…" aria-label="搜索服务"></div>
+      <div id="updateStatus" role="status"></div>
       <nav id="filters"></nav>
+      <div class="componentHead"><span>组件</span><span>状态</span><span>端口</span><span>操作</span></div>
       <div id="rows"></div>
     </section>
     <footer>核心服务：<span id="core"></span> <span id="updated"></span></footer>
   </div>
 </main>
-<dialog><div class="toolbar"><h2 id="title"></h2><button id="close">关闭</button></div><pre id="message"></pre><button class="primary" id="confirm">确认执行</button></dialog>
+<dialog><div class="toolbar"><h2 id="title"></h2><button id="close">关闭</button></div><pre id="message"></pre>
+  <section id="extensions" hidden>
+    <h2>选择安装扩展</h2>
+    <small id="required"></small>
+    <div id="options"></div>
+    <label><input id="rebuild" type="checkbox"> 强制重新编译（忽略构建缓存，耗时较长）</label>
+  </section>
+  <button class="primary" id="confirm">确认执行</button>
+</dialog>
+<dialog id="passwordDialog">
+  <div class="toolbar"><h2 id="passwordTitle">管理密码</h2><button id="dismiss">关闭</button></div>
+  <form id="passwordForm">
+    <label><span id="currentLabel">当前密码</span><input id="current" type="password" autocomplete="current-password" required></label>
+    <label>新密码（8–128 位）<input id="next" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+    <label>确认新密码<input id="repeat" type="password" autocomplete="new-password" required></label>
+    <p id="passwordError" role="alert"></p>
+    <button class="primary">保存并重新登录</button>
+  </form>
+</dialog>
+<dialog id="siteDialog">
+  <div class="toolbar"><h2 id="siteTitle"></h2><button id="closeSite">关闭</button></div>
+  <form id="siteForm">
+    <label>域名（多个用空格分隔）<input name="domains" placeholder="demo.test www.demo.test" required></label>
+    <label>网站目录 · <span id="sitePath">sites/</span> 下的相对路径<input name="dir" placeholder="留空使用首个域名"></label>
+    <section id="originalSettings" hidden></section>
+    <div class="siteGrid">
+      <label>网站类型<select name="mode"><option value="php">PHP</option><option value="static">静态网站</option><option value="spa">单页应用 SPA</option></select></label>
+      <label>静态资源浏览器缓存<select name="cache"><option value="0">不缓存</option><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="365">365 天</option></select></label>
+      <label>请求体上限（MB）<input name="limit" type="number" min="1" max="1024" required></label>
+      <label><input type="checkbox" name="gzip"> Gzip 压缩</label>
+      <label><input type="checkbox" name="enabled"> 启用网站</label>
+      <label><input type="checkbox" name="ssl"> 配置 SSL</label>
+    </div>
+    <div id="tlsFields" hidden>
+      <small id="certNote"></small>
+      <label>PEM 证书链<input type="file" name="chain"></label>
+      <label>未加密 PEM 私钥<input type="file" name="key"></label>
+      <label><input type="checkbox" name="redirect"> 强制跳转 HTTPS</label>
+    </div>
+    <label><input type="checkbox" name="welcome"> 空目录自动创建欢迎页</label>
+    <small id="siteHelp">保存后自动创建目录并重载 Nginx。更改目录不会移动文件，关闭 SSL 会移除已保存的证书和私钥。</small>
+    <div role="alert" id="siteError"></div><button class="primary" id="saveSite">保存网站</button>
+  </form>
+</dialog>
 <script src="/app.js"></script>
 </body></html>

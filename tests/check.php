@@ -1,5 +1,10 @@
 <?php
-foreach (['pdo_mysql','mysqli','mbstring','gd','curl','Zend OPcache','imagick','memcached','redis','exif','zip','intl'] as $name) {
+$optional = getenv('DNMP_PHP_EXTENSIONS');
+if (!$optional) {
+    fwrite(STDERR, "Legacy container: checking core modules only; use panel to verify optional extensions.\n");
+    $optional = 'none';
+}
+foreach (array_merge(['pdo_mysql','mysqli','mbstring','curl','Zend OPcache','redis'], $optional === 'none' ? [] : explode('-', $optional)) as $name) {
     if (!extension_loaded($name)) {
         throw new RuntimeException("Missing extension: $name");
     }

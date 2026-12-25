@@ -9,9 +9,77 @@ jobs:
       php: ${{ steps.list.outputs.php }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: node --test tests/switch.mjs
+      - run: bash -n deploy.sh && shellcheck deploy.sh
+      - run: node --check deploy.mjs && node tests/panel.mjs --offline
+      - run: node --test tests/switch.mjs tests/auth.mjs tests/updates.mjs tests/sites.mjs tests/deployment.mjs
       - id: list
         run: echo "php=$(jq -c .php panel/versions.json)" >> "$GITHUB_OUTPUT"
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: 在独立主机验证安装、开机启动、失败恢复和卸载
+        run: |
+          sudo mkdir /opt/dnmp
+          git -c tar.umask=0022 archive HEAD | sudo tar -x --no-same-owner -C /opt/dnmp
+          cd /opt/dnmp
+          sudo bash deploy.sh install
+          sudo bash deploy.sh check
+          sudo systemctl start dnmp-core
+          sudo systemctl is-active --quiet dnmp-panel
+          sudo systemctl is-active --quiet dnmp-core
+          sudo bash deploy.sh backup
+          sudo cp .env /root/dnmp-original
+          sudo sed -i 's/^DB_HOST=.*/DB_HOST=127.0.0.1/' .env
+          if sudo bash deploy.sh repair; then exit 1; fi
+          sudo cmp .env /root/dnmp-original
+          sudo systemctl is-active dnmp-panel
+          sudo docker compose exec -T php php < tests/check.php
+          sudo bash deploy.sh rollback
+          sudo cmp .env /root/dnmp-original
+          sudo systemctl is-active --quiet dnmp-panel
+          sudo docker compose exec -T php php < tests/check.php
+          sudo bash deploy.sh uninstall
+          test ! -e /etc/systemd/system/dnmp-panel.service
+          test ! -e /etc/systemd/system/dnmp-core.service
+  elk:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: node init.mjs
+      - run: docker compose run --rm -T --no-deps logstash logstash --config.test_and_exit
+      - run: docker compose up -d --wait --wait-timeout 300 kibana logstash
+      - run: docker compose run --rm -T --no-deps node node --input-type=module < tests/elk.mjs
+      - if: failure()
+        run: docker compose --profile elk logs --tail 80 elasticsearch kibana logstash
+      - if: always()
+        run: docker compose --profile '*' down -v
+  admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: node init.mjs
+      - run: docker compose up -d --wait --wait-timeout 240 phpmyadmin-web phpredisadmin rabbitmq mongo-express
+      - run: node tests/admin.mjs
+      - if: failure()
+        run: docker compose --profile '*' ps -a
+      - if: always()
+        run: docker compose --profile '*' down -v
+  extensions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: dnmp_auditext
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: node init.mjs --audit
+      - run: node tests/panel.mjs --extensions-only
+      - if: always()
+        run: docker compose --profile '*' down -v
   smoke:
     needs: versions
     runs-on: ubuntu-latest
@@ -21,30 +89,39 @@ jobs:
         php: ${{ fromJSON(needs.versions.outputs.php) }}
     env:
       PHP_VERSION: ${{ matrix.php }}
+      COMPOSE_PROJECT_NAME: dnmp_auditsmoke
       MYSQL_PORT: '13306'
     steps:
       - uses: actions/checkout@v7.0.1
-      - run: node init.mjs
+      - run: node init.mjs --audit
       - run: docker compose --profile '*' config -q
-      - run: docker compose up -d --build --wait --wait-timeout 240
+      - name: 按 PHP 客户端兼容性启动数据库
+        run: |
+          case "$PHP_VERSION" in
+            5.*|7.[123].*) export DB_HOST=mariadb ;;
+            *) export DB_HOST=mysql ;;
+          esac
+          echo "DB_HOST=$DB_HOST" >> "$GITHUB_ENV"
+          docker compose up -d --build --wait --wait-timeout 420 nginx php redis "$DB_HOST"
       - run: |
           curl -fsS --retry 5 http://127.0.0.1:8080/ | grep -Fx 'DNMP OK'
           docker compose exec -T nginx nginx -t
           docker compose exec -T php php-fpm -t
+          test "$(docker compose exec -T php php -r 'echo PHP_VERSION;')" = "$PHP_VERSION"
           docker compose exec -T php composer --version
           docker compose exec -T php supervisord --version
           docker compose exec -T php php < tests/check.php
       - if: matrix.php == fromJSON(needs.versions.outputs.php)[0]
         run: |
-          docker compose up -d --wait mariadb node phpmyadmin-web tengine openresty
+          docker compose up -d --wait mariadb node tengine openresty
           docker compose exec -T -e DB_HOST=mariadb php php < tests/check.php
           curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:3000/ | grep -F 'DNMP Node'
-          curl -fsS --retry 8 http://127.0.0.1:8081/ -o /tmp/admin.html
-          grep -i 'phpMyAdmin' /tmp/admin.html
           curl -fsS http://127.0.0.1:8083/ | grep -Fx 'DNMP OK'
           curl -fsS http://127.0.0.1:8084/ | grep -Fx 'DNMP OK'
       - if: matrix.php == fromJSON(needs.versions.outputs.php)[0]
         run: node tests/panel.mjs
+      - if: matrix.php == fromJSON(needs.versions.outputs.php)[0]
+        run: node tests/panel.mjs --cache-only
       - if: failure()
         run: docker compose --profile '*' logs --tail 80
       - if: always()

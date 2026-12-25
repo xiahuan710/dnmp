@@ -7,8 +7,10 @@
 *.log
 *.tar*
 /data/
+/sites/
 /logs/
 /backups/
 /www/*
 !/www/index.php
 /compose.override.yaml
+/compose.override.yml
