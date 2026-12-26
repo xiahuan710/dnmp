@@ -1,4 +1,6 @@
-import {readFile,writeFile,rename,unlink,mkdir,statfs,stat} from 'node:fs/promises';
+import {readFile,writeFile,rename,unlink,mkdir,statfs,stat,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {createWriteStream} from 'node:fs';
 import {createGzip} from 'node:zlib';
 import {pipeline} from 'node:stream/promises';
@@ -10,6 +12,17 @@ import {phpQuery,required} from './php.mjs';
 const origin='/etc/dnmp/origin';
 const ensure=(ok,msg)=>{if(!ok)throw Error(msg)};
 export const adoptedDefaults=['gd','exif','zip','intl','imagick','memcached'];
+export async function phpRecipe(source){
+  const load=file=>readFile(new URL('../services/php/'+file,import.meta.url),'utf8');
+  const template=await load('Dockerfile');
+  const start=template.indexOf('COPY extensions.sha256 '),end=template.indexOf('COPY --from=composer ',start);
+  const command=source.match(/^RUN chmod \+x \/usr\/local\/bin\/install-php-extensions[^\n]*(?:\n[ \t]+[^\n]*)*/m);
+  ensure(start>=0&&end>start&&command?.[0].includes('PHP85_EXTENSIONS'),'无法识别接管环境的 PHP 扩展构建步骤');
+  const install=`ARG PHP_EXTENSIONS
+RUN apk add --no-cache git && IPE_PROCESSOR_COUNT=2 install-php-extensions pdo_mysql mysqli mbstring curl $(echo "$PHP_EXTENSIONS" | tr '-' '\\n' | grep -Ex 'gd|exif|zip|intl|bcmath|pcntl|sockets|soap|xsl')
+${template.slice(start,end)}`;
+  return {source:source.replace(command[0],()=>install),checksums:await load('extensions.sha256')};
+}
 export async function backupMysql(id,job){
   const dir='/var/lib/dnmp/mysql-backups';
   await mkdir(dir,{recursive:true,mode:0o700});
@@ -47,13 +60,16 @@ export function adoptedImages(spec,docker,inspect,actual){
     const args={...(await model()).services[s.service].build.args};
     const recipe=origin+'/'+name+'.Dockerfile';
     const source=await readFile(recipe);
+    const modern=v=>php&&Number(v.split('.')[0])===8&&Number(v.split('.')[1])>=6;
+    const custom=modern(version)||modern(previous)?await phpRecipe(source.toString().replaceAll('\r\n','\n')):null;
     function image(v,ext){
       const build={...args};
       if(php){
         build.PHP85_VERSION=`php:${v}-fpm-alpine`;
         build.PHP85_EXTENSIONS=['pdo_mysql','mysqli','mbstring','curl','opcache','redis',...ext].join(',');
+        if(modern(v))build.PHP_EXTENSIONS=ext.join('-');
       }else build.NGINX_VERSION=v+'-alpine';
-      const key=createHash('sha256').update(source).update(JSON.stringify(build)).digest('hex').slice(0,16);
+      const key=createHash('sha256').update(modern(v)?custom.source+custom.checksums:source).update(JSON.stringify(build)).digest('hex').slice(0,16);
       return {tag:`dnmp-managed-${name}:${v}-${key}`,build};
     }
     const {tag,build}=image(version,selected);
@@ -67,8 +83,15 @@ export function adoptedImages(spec,docker,inspect,actual){
     const cached=await docker(['image','ls','-q',tag]);
     if(job.rebuild||!cached){
       job.stage='按原环境构建候选镜像';
-      await docker(['build',...(job.rebuild?['--no-cache']:[]),'-f',recipe,'-t',tag,
-        ...Object.entries(build).flatMap(([k,v])=>['--build-arg',`${k}=${v}`]),origin+'/empty'],{},true);
+      const dir=modern(version)?await mkdtemp(join(tmpdir(),'dnmp-php-')):null;
+      try{
+        if(dir){
+          await writeFile(join(dir,'Dockerfile'),custom.source);
+          await writeFile(join(dir,'extensions.sha256'),custom.checksums);
+        }
+        await docker(['build',...(job.rebuild?['--no-cache']:[]),'-f',dir?join(dir,'Dockerfile'):recipe,'-t',tag,
+          ...Object.entries(build).flatMap(([k,v])=>['--build-arg',`${k}=${v}`]),dir||origin+'/empty'],{},true);
+      }finally{if(dir)await rm(dir,{recursive:true,force:true})}
     }
     job.stage='验证候选镜像';
     if(php){

@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm,readdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {adoptedSites} from '../panel/adopt-sites.mjs';
+import {phpRecipe} from '../panel/adopt-images.mjs';
+
+test('接管模式为 PHP 8.6 复用校验过的源码构建步骤，保留原运行环境',async()=>{
+  const original=`FROM \${PHP85_VERSION}
+RUN chmod +x /usr/local/bin/install-php-extensions && \\
+  install-php-extensions \${PHP85_EXTENSIONS}
+RUN echo composer
+WORKDIR /home/www/web
+USER www-data`;
+  const {source,checksums}=await phpRecipe(original);
+  assert.ok(source.endsWith(original.slice(original.indexOf('RUN echo composer'))));
+  assert.doesNotMatch(source,/PHP85_EXTENSIONS|php.ini-development/);
+  assert.match(source,/sha256sum -c/);
+  for(const mod of ['redis','memcached','imagick'])assert.ok(checksums.includes('  '+mod+'-'));
+  await assert.rejects(phpRecipe('FROM unknown'),/无法识别/);
+});
 
 test('混合编辑按位置保存，保留监听、日志参数和其他路由，失败后完整回滚',async t=>{
   const base=resolve(await mkdtemp('.env.adopt-test-'));
